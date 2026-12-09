@@ -5,7 +5,10 @@ import { getLocation, setLocation } from "../services/locationService";
 function Dashboard() {
 
   const [currentTime, setCurrentTime] = useState(new Date());
-const [city, setCity] = useState(getLocation().city);
+  const [city, setCity] = useState(getLocation().city);
+  const [search, setSearch] = useState(() => ({ city: getLocation().city }));
+  const [loading, setLoading] = useState(true);
+  const [searchError, setSearchError] = useState("");
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState(null);
 
@@ -18,33 +21,33 @@ const [city, setCity] = useState(getLocation().city);
   const [riskScore, setRiskScore] = useState(0);
 
   const [prediction, setPrediction] = useState("");
-const handleSearch = async () => {
-  if (!city.trim()) return;
+  const handleSearch = () => {
+    if (loading) return;
+    const query = city.trim();
+    if (!query) {
+      setSearchError("Please enter a city name.");
+      return;
+    }
+    setSearchError("");
+    setLoading(true);
+    setSearch({ city: query });
+  };
 
-  const data = await getWeather(city.trim());
-
-  if (!data) return;
-
-  setLocation({
-    city: data.name,
-    lat: data.coord.lat,
-    lng: data.coord.lon,
-  });
-
-  setCity(data.name);
-};
   useEffect(() => {
+    let active = true;
     const fetchWeather = async () => {
       try {
-  
-const location = getLocation();
-const data = await getWeather(location.city);
-if (!data) return;
-const forecastData = await getForecast(
-  data.coord.lat,
-  data.coord.lon
-);
-if (!forecastData) return;
+        const data = await getWeather(search.city);
+        if (!data?.coord || !data?.weather?.length || !data?.main || !data?.wind) {
+          throw new Error("Weather unavailable. Check the city name or try again.");
+        }
+        const forecastData = await getForecast(data.coord.lat, data.coord.lon);
+        if (!forecastData?.list?.length) {
+          throw new Error("Forecast unavailable. Please try again.");
+        }
+        if (!active) return;
+        setLocation({ city: data.name, lat: data.coord.lat, lng: data.coord.lon });
+        setCity(data.name);
         setWeather(data);
         setForecast(forecastData);
 
@@ -108,12 +111,17 @@ if (!forecastData) return;
           });
         }
       } catch (error) {
-        console.error(error);
+        if (active) {
+          setSearchError(error.message || "Unable to load weather. Please try again.");
+        }
+      } finally {
+        if (active) setLoading(false);
       }
     };
 
     fetchWeather();
-  }, [city]);
+    return () => { active = false; };
+  }, [search]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -453,8 +461,7 @@ if (forecast?.list) {
               fontWeight: "600",
             }}
           >
-            🌤️ {weather?.name}:: {weather?.main?.temp?.toFixed(1)}°C |{" "}
-            {weather?.weather?.[0]?.description}
+            🌤️ {weather ? `${weather.name}: ${weather.main.temp.toFixed(1)}°C | ${weather.weather[0].description}` : "Weather data unavailable"}
           </p>
 
           <div
@@ -473,7 +480,7 @@ if (forecast?.list) {
             </h3>
 
             <p>
-              <strong>Risk Score:</strong> {riskScore}/100
+              <strong>Risk Score:</strong> {weather ? `${riskScore}/100` : "Unavailable"}
             </p>
 
             <p>
@@ -498,7 +505,12 @@ if (forecast?.list) {
   <input
     type="text"
     value={city}
-    onChange={(e) => setCity(e.target.value)}
+    onChange={(e) => {
+      setCity(e.target.value);
+      setSearchError("");
+    }}
+    disabled={loading}
+    aria-label="City name"
     onKeyDown={(e) => {
   if (e.key === "Enter") handleSearch();
 }}
@@ -514,6 +526,7 @@ if (forecast?.list) {
 
  <button
   onClick={handleSearch}
+  disabled={loading}
   style={{
     padding: "10px 18px",
     background: "#2563eb",
@@ -523,9 +536,17 @@ if (forecast?.list) {
     cursor: "pointer",
   }}
 >
-  Search
+  {loading ? "Searching..." : "Search"}
 </button>
 </div>
+
+        {searchError && (
+          <p role="alert" style={{ color: "white", background: "#991b1b", padding: "10px", borderRadius: "8px" }}>
+            {searchError}
+            {weather && ` Showing previous data for ${weather.name}.`}
+          </p>
+        )}
+        {loading && <p role="status">Loading weather data...</p>}
 
         <div className="banner-time">
           <svg
@@ -546,6 +567,7 @@ if (forecast?.list) {
         </div>
       </section>
 
+      {weather && forecast && (<>
       <section className="summary-cards-section">
         <div className="summary-cards-grid">
           {summaryCards.map((card) => (
@@ -656,6 +678,7 @@ if (forecast?.list) {
 
       </div>
 
+      </>)}
     </div>
   );
 }
